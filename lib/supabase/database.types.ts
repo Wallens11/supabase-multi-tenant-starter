@@ -94,6 +94,14 @@ export type Database = {
         Args: { user_id: string; tenant_id: string }
         Returns: 'owner' | 'admin' | 'member' | 'guest' | null
       }
+      create_tenant_with_owner: {
+        Args: { tenant_name: string; tenant_slug: string }
+        Returns: Database['public']['Tables']['tenants']['Row']
+      }
+      accept_tenant_invitation: {
+        Args: { invitation_token: string }
+        Returns: string
+      }
     }
     Enums: {}
   }

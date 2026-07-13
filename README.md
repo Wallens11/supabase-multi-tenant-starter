@@ -66,6 +66,22 @@ The project uses `SECURITY DEFINER` helper functions such as `get_user_tenant_id
 
 This avoids recursive RLS lookups on the `user_tenants` membership table while keeping tenant data isolated by membership and role.
 
+Tenant creation and invitation acceptance use atomic database RPCs. Direct client writes cannot create a tenant owner, assign memberships, or consume an invitation.
+
+## Security Regression Checks
+
+Run the RLS regression suite with Docker available:
+
+```bash
+npm test
+```
+
+It uses an isolated PostgreSQL container with no network access and verifies that:
+
+- a user cannot self-join an unrelated tenant as `owner`;
+- the tenant-creation RPC creates exactly one owner for the caller; and
+- only the invited email can consume an invitation.
+
 ## Notes
 
 This is a starter foundation, not a production SaaS template. Before using it in production, add email delivery for invites, audit logging, stronger role transition checks, rate limiting, and application-specific domain tables.
