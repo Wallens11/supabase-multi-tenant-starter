@@ -6,6 +6,7 @@
     "dev": "next dev",
     "build": "next build",
     "start": "next start",
+    "test": "node --test test/rls.test.mjs",
     "typecheck": "tsc --noEmit",
     "lint": "next lint",
     "supabase:start": "supabase start",

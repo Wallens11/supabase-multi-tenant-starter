@@ -2,6 +2,17 @@ import { createServerSupabaseClient } from './server'
 import type { Tenant, TenantRole, TenantInvitation } from './database.types'
 import { randomBytes } from 'crypto'
 
+type TenantSecurityRpc = {
+  rpc(
+    functionName: 'create_tenant_with_owner',
+    args: { tenant_name: string; tenant_slug: string }
+  ): Promise<{ data: Tenant | null; error: Error | null }>
+  rpc(
+    functionName: 'accept_tenant_invitation',
+    args: { invitation_token: string }
+  ): Promise<{ data: string | null; error: Error | null }>
+}
+
 // ─── Read ────────────────────────────────────────────────────────────────────
 
 /**
@@ -97,21 +108,14 @@ export async function createTenant(name: string): Promise<Tenant> {
     .replace(/[^a-z0-9-]/g, '')
     .slice(0, 50)
 
-  // Create tenant
-  const { data: tenant, error: tenantError } = await supabase
-    .from('tenants')
-    .insert({ name, slug: `${slug}-${Date.now().toString(36)}` })
-    .select()
-    .single()
+  const { data: tenant, error } = await (supabase as unknown as TenantSecurityRpc)
+    .rpc('create_tenant_with_owner', {
+      tenant_name: name,
+      tenant_slug: `${slug}-${Date.now().toString(36)}`,
+    })
 
-  if (tenantError) throw tenantError
-
-  // Make creator the owner
-  await supabase.from('user_tenants').insert({
-    user_id: user.id,
-    tenant_id: tenant.id,
-    role: 'owner',
-  })
+  if (error) throw error
+  if (!tenant) throw new Error('Tenant creation failed')
 
   return tenant
 }
@@ -174,40 +178,14 @@ export async function acceptTenantInvitation(
   const { data: { user } } = await supabase.auth.getUser()
   if (!user) throw new Error('Not authenticated')
 
-  const { data: invite } = await supabase
-    .from('tenant_invitations')
-    .select('*')
-    .eq('token', token)
-    .maybeSingle()
+  const { data: tenantId, error } = await (supabase as unknown as TenantSecurityRpc).rpc('accept_tenant_invitation', {
+    invitation_token: token,
+  })
 
-  if (!invite) throw new Error('Invite not found or already used')
+  if (error) throw error
+  if (!tenantId) throw new Error('Invite acceptance failed')
 
-  if (new Date(invite.expires_at) < new Date()) {
-    throw new Error('Invite link has expired')
-  }
-
-  // Add to tenant — handle duplicate gracefully
-  try {
-    await supabase.from('user_tenants').insert({
-      user_id: user.id,
-      tenant_id: invite.tenant_id,
-      role: invite.role,
-    })
-  } catch (err: any) {
-    if (err?.code === '23505') {
-      // Already a member — not an error
-      return { success: true, alreadyMember: true, tenantId: invite.tenant_id }
-    }
-    throw err
-  }
-
-  // Mark invite as used
-  await supabase
-    .from('tenant_invitations')
-    .update({ used_at: new Date().toISOString(), used_by: user.id })
-    .eq('token', token)
-
-  return { success: true, tenantId: invite.tenant_id }
+  return { success: true, tenantId }
 }
 
 /**
